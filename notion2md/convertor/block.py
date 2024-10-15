@@ -3,6 +3,7 @@ import hashlib
 import os
 import urllib.request as request
 from urllib.parse import urlparse,unquote
+from textwrap import indent
 
 from cleo.io.io import IO
 
@@ -30,7 +31,6 @@ class BlockConvertor:
     def convert_block(
             self,
             block: dict,
-            depth=0,
     ):
         outcome_block: str = ""
         block_type = block["type"]
@@ -56,19 +56,16 @@ class BlockConvertor:
                     pass
                 # create table block
                 elif block_type == "table":
-                    depth += 1
                     child_blocks = self._client.get_children(block["id"])
                     outcome_block = self.create_table(cell_blocks=child_blocks)
                 # create indent block
                 else:
-                    depth += 1
                     child_blocks = self._client.get_children(block["id"])
                     for block in child_blocks:
                         converted_block = self.convert_block(
                             block,
-                            depth,
                         )
-                        outcome_block += "\t" * depth + converted_block
+                        outcome_block += indent(converted_block, '\t')
         except Exception as e:
             if self._io:
                 self._io.write_line(
