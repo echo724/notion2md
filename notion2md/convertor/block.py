@@ -2,6 +2,7 @@ import concurrent.futures
 import hashlib
 import os
 import urllib.request as request
+import warnings
 from urllib.parse import urlparse,unquote
 
 from cleo.io.io import IO
@@ -70,10 +71,15 @@ class BlockConvertor:
                         )
                         outcome_block += "\t" * depth + converted_block
         except Exception as e:
+            message = f"{e!r}: Error occured block_type:{block_type}"
             if self._io:
-                self._io.write_line(
-                    error(f"{e}: Error occured block_type:{block_type}")
-                )
+                self._io.write_line(error(message))
+            else:
+                # Library users (e.g. StringExporter) have no console, so
+                # surface the failure instead of losing the block silently.
+                warnings.warn(message, stacklevel=2)
+            if not outcome_block:
+                outcome_block = fallback(block, block_type)
         return outcome_block
 
     def create_table(self, cell_blocks: dict):
@@ -102,7 +108,8 @@ class BlockConvertor:
         if "rich_text" in payload:
             info["text"] = richtext_convertor(payload["rich_text"])
         if "icon" in payload:
-            info["icon"] = payload["icon"]["emoji"]
+            # icon can be null, or an external/file/custom icon without emoji
+            info["icon"] = (payload["icon"] or {}).get("emoji", "")
         if "checked" in payload:
             info["checked"] = payload["checked"]
         if "expression" in payload:
@@ -178,6 +185,19 @@ def check_block_is_blank(block, block_type):
     )
 
 
+def fallback(block: dict, block_type: str) -> str:
+    """Keep the plain text of a block that could not be converted."""
+    payload = block.get(block_type)
+    rich_text = payload.get("rich_text", []) if isinstance(payload, dict) else []
+    text = "".join(
+        item.get("plain_text", "")
+        for item in rich_text
+        if isinstance(item, dict)
+    )
+    comment = f"[//]: # ({block_type} could not be converted)\n\n"
+    return f"{comment}{text}\n\n" if text else comment
+
+
 # Converting Methods
 def paragraph(info: dict) -> str:
     return info["text"]
@@ -196,7 +216,8 @@ def heading_3(info: dict) -> str:
 
 
 def callout(info: dict) -> str:
-    return f"{info['icon']} {info['text']}"
+    icon = info.get("icon", "")
+    return f"{icon} {info['text']}" if icon else info["text"]
 
 
 def quote(info: dict) -> str:
