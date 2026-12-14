@@ -3,6 +3,13 @@
 All notable changes to this project will be documented in this file. See
 [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [2.9.1](https://github.com/echo724/notion2md/compare/v2.9.0...v2.9.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* keep blocks that fail to convert instead of dropping them silently ([#66](https://github.com/echo724/notion2md/issues/66)) ([7df311d](https://github.com/echo724/notion2md/commit/7df311d72780cfe830f4a742dcd8a2d7cfb57648)), closes [#65](https://github.com/echo724/notion2md/issues/65)
+
 ## [2.9.0](https://github.com/echo724/notion2md/compare/v2.8.4...v2.9.0) (2024-01-10)
 
 
