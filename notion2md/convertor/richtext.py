@@ -1,3 +1,6 @@
+from itertools import groupby
+
+
 # Link
 def text_link(item: dict):
     """
@@ -82,6 +85,16 @@ def mention_information(payload: dict):
 mention_map = {"user": user, "page": page, "database": database, "date": date}
 
 
+def _emphasis_annotations(item):
+    if item["type"] == "text" and not item["href"]:
+        annotations = item["annotations"]
+        if not annotations["code"] and (
+            annotations["bold"] or annotations["italic"]
+        ):
+            return annotations
+    return None
+
+
 def richtext_word_converter(richtext: dict) -> str:
     outcome_word = ""
     plain_text = richtext["plain_text"]
@@ -99,16 +112,46 @@ def richtext_word_converter(richtext: dict) -> str:
         else:
             outcome_word = plain_text
         annot = richtext["annotations"]
+        before = after = ""
+        if _emphasis_annotations(richtext):
+            # Markdown emphasis cannot open or close against whitespace.
+            text = outcome_word.strip()
+            if not text:
+                return outcome_word
+            before, outcome_word, after = outcome_word.partition(text)
         for key, transfer in annotation_map.items():
-            if richtext["annotations"][key]:
+            if annot[key]:
                 outcome_word = transfer(outcome_word)
         if annot["color"] != "default":
             outcome_word = color(outcome_word, annot["color"])
+        return before + outcome_word + after
     return outcome_word
 
 
 def richtext_convertor(richtext_list: list) -> str:
-    outcome_sentence = ""
-    for richtext in richtext_list:
-        outcome_sentence += richtext_word_converter(richtext)
-    return outcome_sentence
+    words = []
+    mixed = []
+    for annotations, runs in groupby(richtext_list, _emphasis_annotations):
+        if annotations is None:
+            words.extend(map(richtext_word_converter, runs))
+            continue
+        # Notion can split one emphasized phrase across several text runs.
+        first = next(runs).copy()
+        first["plain_text"] += "".join(run["plain_text"] for run in runs)
+        word = richtext_word_converter(first)
+        if annotations["bold"] and annotations["italic"]:
+            mixed.append(len(words))
+        words.append(word)
+
+    # Between other emphasized words, a run of four or five asterisks
+    # can leave literal stars. Separate the outer italic delimiters.
+    for i in mixed:
+        if (
+            0 < i < len(words) - 1
+            and words[i - 1].endswith("*")
+            and words[i + 1].startswith("*")
+            and words[i].startswith("***")
+            and words[i].endswith("***")
+        ):
+            words[i] = f"_{words[i][1:-1]}_"
+    return "".join(words)

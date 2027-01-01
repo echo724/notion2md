@@ -1,9 +1,93 @@
 import unittest
 
+from notion2md.convertor.richtext import richtext_convertor
 from notion2md.convertor.richtext import richtext_word_converter
 
 
+def text_run(text, **styles):
+    annotations = {
+        "bold": False,
+        "italic": False,
+        "strikethrough": False,
+        "underline": False,
+        "code": False,
+        "color": "default",
+    }
+    annotations.update(styles)
+    return {
+        "type": "text",
+        "text": {"content": text, "link": None},
+        "annotations": annotations,
+        "plain_text": text,
+        "href": None,
+    }
+
+
 class ExportRichTextTest(unittest.TestCase):
+    def test_emphasis_keeps_whitespace_outside_delimiters(self):
+        for value, expected in [
+            ("  Rate: ", "  **Rate:** "),
+            ("\tOne two\n", "\t**One two**\n"),
+            (" \n ", " \n "),
+            ("", ""),
+        ]:
+            with self.subTest(value=value):
+                run = text_run(value, bold=True)
+                self.assertEqual(richtext_word_converter(run), expected)
+
+    def test_adjacent_bold_and_italic_runs(self):
+        runs = [
+            text_run("Staking", bold=True, italic=True),
+            text_run(" allows you to read.", italic=True),
+        ]
+        self.assertEqual(
+            richtext_convertor(runs), "***Staking*** *allows you to read.*"
+        )
+
+    def test_split_bold_label_does_not_leave_literal_asterisks(self):
+        runs = [
+            text_run("Annual ", bold=True),
+            text_run("rate", bold=True),
+            text_run(": ", bold=True),
+            text_run("description"),
+        ]
+        self.assertEqual(
+            richtext_convertor(runs), "**Annual rate:** description"
+        )
+        self.assertEqual(runs[0]["plain_text"], "Annual ")
+
+    def test_mixed_emphasis_without_spaces(self):
+        bold = text_run("bold", bold=True)
+        both = text_run("both", bold=True, italic=True)
+        italic = text_run("italic", italic=True)
+        self.assertEqual(
+            richtext_convertor([bold, both, italic]),
+            "**bold**_**both**_*italic*",
+        )
+        self.assertEqual(
+            richtext_convertor([italic, both, bold]),
+            "*italic*_**both**_**bold**",
+        )
+
+    def test_plain_asterisks_between_formatted_runs_are_kept(self):
+        runs = [
+            text_run("bold", bold=True),
+            text_run("***literal***"),
+            text_run("italic", italic=True),
+        ]
+        self.assertEqual(
+            richtext_convertor(runs), "**bold*****literal****italic*"
+        )
+
+    def test_links_and_literal_asterisks_are_not_merged(self):
+        link = text_run("Link", bold=True)
+        link["href"] = "/page"
+        link["text"]["link"] = {"url": "/page"}
+        runs = [text_run("See ", bold=True), link, text_run(" ****")]
+        self.assertEqual(
+            richtext_convertor(runs), "**See** **[Link](/page)** ****"
+        )
+
     def test_mention_date_type(self):
         richtext = {
             "type": "mention",
