@@ -3,7 +3,10 @@ import hashlib
 import os
 import urllib.request as request
 import warnings
-from urllib.parse import urlparse,unquote
+
+from functools import partial
+from urllib.parse import unquote
+from urllib.parse import urlparse
 
 from cleo.io.io import IO
 
@@ -12,6 +15,8 @@ from notion2md.console.formatter import error
 from notion2md.console.formatter import status
 from notion2md.console.formatter import success
 from notion2md.notion_api import NotionClient
+
+from .block_links import prepare_block_links
 from .richtext import richtext_convertor
 
 
@@ -22,17 +27,12 @@ class BlockConvertor:
         self._io = io
 
     def convert(self, blocks: dict) -> str:
-        outcome_blocks: str = ""
+        blocks, anchors = prepare_block_links(blocks)
+        convert = partial(self.convert_block, anchors=anchors)
         with concurrent.futures.ThreadPoolExecutor() as executor:
-            results = executor.map(self.convert_block, blocks)
-            outcome_blocks = "".join([result for result in results])
-        return outcome_blocks
+            return "".join(executor.map(convert, blocks))
 
-    def convert_block(
-            self,
-            block: dict,
-            depth=0,
-    ):
+    def convert_block(self, block: dict, depth=0, anchors=None):
         outcome_block: str = ""
         block_type = block["type"]
         # Special Case: Block is blank
@@ -41,12 +41,11 @@ class BlockConvertor:
         # Normal Case
         try:
             if block_type in BLOCK_TYPES:
-                outcome_block = (
-                        BLOCK_TYPES[block_type](
-                            self.collect_info(block[block_type])
-                        )
-                        + "\n\n"
-                )
+                info = self.collect_info(block[block_type])
+                if anchors and block.get("id") in anchors:
+                    name = anchors[block["id"]]
+                    info["text"] = f'<a name="{name}"></a>' + info["text"]
+                outcome_block = BLOCK_TYPES[block_type](info) + "\n\n"
             else:
                 outcome_block = f"[//]: # ({block_type} is not supported)\n\n"
             # Convert child block
@@ -96,7 +95,7 @@ class BlockConvertor:
             if index == 0:
                 table = " | " + " | ".join(value) + " | " + "\n"
                 table += (
-                        " | " + " | ".join(["----"] * len(value)) + " | " + "\n"
+                    " | " + " | ".join(["----"] * len(value)) + " | " + "\n"
                 )
                 continue
             table += " | " + " | ".join(value) + " | " + "\n"
@@ -156,7 +155,9 @@ class BlockConvertor:
                 )
 
                 if self._io:
-                    self._io.write_line(status("Downloading", f"{unquoted_file_name}"))
+                    self._io.write_line(
+                        status("Downloading", f"{unquoted_file_name}")
+                    )
                     request.urlretrieve(url, fullpath)
                     self._io.write_line(
                         success(
@@ -179,16 +180,18 @@ class BlockConvertor:
 
 def check_block_is_blank(block, block_type):
     return (
-            block_type == "paragraph"
-            and not block["has_children"]
-            and not block[block_type]["rich_text"]
+        block_type == "paragraph"
+        and not block["has_children"]
+        and not block[block_type]["rich_text"]
     )
 
 
 def fallback(block: dict, block_type: str) -> str:
     """Keep the plain text of a block that could not be converted."""
     payload = block.get(block_type)
-    rich_text = payload.get("rich_text", []) if isinstance(payload, dict) else []
+    rich_text = (
+        payload.get("rich_text", []) if isinstance(payload, dict) else []
+    )
     text = "".join(
         item.get("plain_text", "")
         for item in rich_text
